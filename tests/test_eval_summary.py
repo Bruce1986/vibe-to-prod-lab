@@ -20,6 +20,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from workflow_text import active_text
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SUMMARIZER = REPO_ROOT / "labs" / "lab2-golden-eval" / "summarize_eval.js"
@@ -53,7 +54,8 @@ def run_summary(output_path, model="qwen2.5:1.5b", cwd=None):
         timeout=30,
         check=False,
         cwd=str(cwd or REPO_ROOT),
-        env={"PATH": os.environ.get("PATH", ""), "MODEL": model},
+        # 繼承整份環境再覆寫 MODEL：Windows 上的 node 需要 SystemRoot 這類系統變數。
+        env={**os.environ, "MODEL": model},
     )
     assert result.returncode == 0, (
         f"summarize_eval.js 以 {result.returncode} 結束——它應該永遠印得出東西。\n"
@@ -469,7 +471,7 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "eval-local.yml"
 
 def test_workflow_calls_the_summarizer():
     """判讀再準，workflow 沒呼叫它也是白搭（這正是它上一版的失效方式）。"""
-    workflow = WORKFLOW.read_text(encoding="utf-8")
+    workflow = active_text(WORKFLOW)
     assert "node summarize_eval.js output.json" in workflow
     assert "working-directory: labs/lab2-golden-eval" in workflow
 
@@ -482,13 +484,15 @@ def test_eval_is_time_boxed_inside_its_step():
     才是最可能吃滿時間的那層。所以 `timeout N` 必須存在、且嚴格小於本步驟的
     timeout-minutes（留給判讀的餘裕）。
     """
-    workflow = WORKFLOW.read_text(encoding="utf-8")
+    workflow = active_text(WORKFLOW)
     seconds = re.search(r"^\s*timeout (\d+) npx .*promptfoo.* eval\b", workflow, re.MULTILINE)
     assert seconds, "評測指令必須用 `timeout <秒> npx … promptfoo … eval` 自己控時"
 
     step = workflow.split("- name: 本地模型評測", 1)
     assert len(step) == 2, "找不到『本地模型評測』這個 step——測試已對不上 workflow"
-    step_minutes = re.search(r"^\s*timeout-minutes:\s*(\d+)", step[1], re.MULTILINE)
+    # 只看到下一個 step 為止（step 清單縮排 6 格），免得這一步漏設時誤採後面步驟的值。
+    step_body = re.split(r"^ {6}- ", step[1], maxsplit=1, flags=re.MULTILINE)[0]
+    step_minutes = re.search(r"^ {8}timeout-minutes:\s*(\d+)", step_body, re.MULTILINE)
     assert step_minutes, "『本地模型評測』step 應保留 timeout-minutes 當第二道保險"
     assert int(seconds.group(1)) < int(step_minutes.group(1)) * 60, (
         f"自控 timeout {seconds.group(1)}s 沒有小於 step 的 "

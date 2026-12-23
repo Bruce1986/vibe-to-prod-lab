@@ -11,6 +11,7 @@ promptfoo 只有在真的跑一次評測（要有 Ollama、要拉模型）時才
 """
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -142,7 +143,8 @@ def _all_assert_bodies():
             description = None
         if raw.startswith(("- description:", "  description:")):
             description = raw.split(":", 1)[1].strip()
-        if raw.strip() == "value: |":
+        # 區塊符號後面允許 `-`／`+` 與行尾註解（`value: |-  # …`），都是合法 YAML。
+        if re.fullmatch(r"value:\s*\|[-+]?(\s+#.*)?", raw.strip()):
             current, indent = [], len(raw) - len(raw.lstrip()) + 2
     if current is not None:
         bodies.append((description, "\n".join(current)))

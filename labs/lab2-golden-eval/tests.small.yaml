@@ -34,9 +34,11 @@
 # 三處重複這段掃描，且**必須逐字相同**——改一份就要同步改另外兩份，
 # 否則只有被測到的那一份是對的（tests/test_local_eval_asserts.py 的
 # test_three_scanners_stay_byte_identical 會在不同步時變紅）。
-# 之所以重複：promptfoo 的每條 assert 各自求值，本 repo 未查證
-# `type: javascript` 的 value 是否支援 file:// 指到共用檔（provider 欄位是
-# 支援的），要精簡請自行實測後再改，別當成已知限制。
+# 刻意不抽成共用檔。promptfoo 0.121.19 的原始碼支援 `value: file://xxx.js`（也能用
+# `file://xxx.js:函式名` 指定函式），所以這不是工具限制，而是取捨：
+#   - 一題一段、斷言就寫在題目旁邊，學員照著加題時看得到也改得到完整的判準。
+#   - 抽出去等於換掉評測真正的判分路徑，而現行 eval-local.yml 還沒在 Actions 上
+#     跑過；重複的代價已經由上面那條測試擋住（改一份漏兩份會紅）。
 - description: 基本訂單（真模型版）
   vars:
     input: 我要一杯大杯珍珠奶茶，半糖少冰

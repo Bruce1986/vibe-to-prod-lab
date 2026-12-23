@@ -478,3 +478,20 @@
 - 學員讀的三處措辭收斂到實測範圍：lab2 README 的 ⚠️ 說明（只以假的 Ollama 模擬過 model not found，OOM 未實測；⚠️ 時照摘要寫的下一步做，不一律重跑）、`summarize_eval.js` 摘要的「已實測」改成「以假的 Ollama 模擬過」、`docs/02` 誘餌題的「反問」限定為 `need_clarification` JSON（純文字反問在新斷言下是 Fail）。
 - 查過但沒有修、留給 owner：一律回 `need_clarification` 的模型在 3 題小樣卷可拿 2/3、高於 1.5B 的 1/3（誘餌題與模糊輸入題都過），換模型重考時會誤以為它比較好；要不要收緊誘餌題斷言（會影響 3/3 對 1/3 的重判）屬教學設計。摘要對 3/3 的但書只說「兩次斷言寫法不同」、沒說拿現行斷言重判仍是 3/3（㊹ 當時判定不改）。
 - 本條目寫下時全套 pytest 105 綠 1 skip、`ruff check` 乾淨。
+
+### 2026-12-24（處理 Gemini 尚未處理的意見）
+
+- 守門測試掃 workflow 文字前先去掉註解（新增 `tests/workflow_text.py` 的 `active_text`，
+  `test_ci_toolchain.py` 與 `test_eval_summary.py` 共用）：註解裡留著舊的 `node-version`／
+  `promptfoo@` 不再假紅；把 `working-directory` 整行註解掉、或只在行尾註解提到
+  `uses: actions/setup-node`，不再假綠。
+- `test_eval_is_time_boxed_inside_its_step` 只看到下一個 step 為止：原本這一步漏設
+  `timeout-minutes`、後面的步驟有設時仍會綠。
+- `run_summary` 改成繼承整份環境再覆寫 `MODEL`（Windows 的 node 需要 `SystemRoot` 這類
+  變數；**沒有在 Windows 上實跑**）。`tests.small.yaml` 的剖析器接受 `value: |-` 與行尾註解。
+- 沒有採納「把三段斷言抽成共用 JS」：讀過 promptfoo 0.121.19 的原始碼，`value` 支援
+  `file://`，所以改寫檔頭註解，寫明不抽是取捨、不是工具限制。
+- 以上八種改法在改動前後各跑一次：舊版六種判錯，新版八種都對。
+- 仍待 owner：`.claude/skills/local-eval/SKILL.md` 第 6 步「只改了一行 provider 設定」
+  （Gemini 也提了同一條；owner 先前裁示該檔不動）。
+- 本條目寫下時全套 pytest 105 綠 1 skip、`ruff check` 乾淨。
