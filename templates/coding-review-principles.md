@@ -1,13 +1,17 @@
 # 課堂講義：撰寫十條＋Review 八條
 
 課程「從 Vibe Coding 到 Production Architecture」下午場的帶回禮：
-貼進你專案的 `AGENTS.md`（範本見本課程 repo 的 `templates/AGENTS.sample.md` 的
+貼進你專案的 `AGENTS.md`（範本見本課程 repo 的 `templates/AGENTS.sample.md` 中的
 Style／Review 兩節——那份複製走時要改名成 AGENTS.md，所以這裡不寫成相對連結），
 AI 每次生成才會遵守——規範不落地成檔案，AI 就每次都用預設值。
 
-> 來源：備課文件 `docs/2026-08-18-ntu-course-prep.md` 第 5、6 節（在 website repo，
-> 不在本 repo 版控範圍），逐字移植。**給教材維護者**：改這裡時請一併改來源文件，
-> 本 repo 的 CI 不檢查兩者是否一致。複製走的人不受這條約束——你手上那份就是你的正本。
+<!--
+來源：備課文件 docs/2026-08-18-ntu-course-prep.md 第 5、6 節（在 website repo，
+不在本 repo 版控範圍），逐字移植。
+給教材維護者：改這裡時請一併改來源文件，也請一併更新 templates/pr-checklist.md
+（反之亦然）；本 repo 的 CI 不檢查這幾份是否一致。
+複製走的人不受這條約束——你手上那份就是你的正本。
+-->
 
 ## 程式碼撰寫原則（人與 AI 都適用）
 
@@ -39,5 +43,3 @@ AI 每次生成才會遵守——規範不落地成檔案，AI 就每次都用�
 > 落在作者區塊，「更嚴標準」落在 reviewer 區塊，第 7 條沒有對應的勾選項——八條攤成
 > 8 項；再加上撰寫十條的第 1、4、9 條（第 4 條兩區各一項，共 4 項）與兩項課程特有的
 > 檢查，總共 14 項。
-> **改動這裡的原則時請一併更新 `templates/pr-checklist.md`，反之亦然——CI 不會察覺
-> 兩者漂移。**

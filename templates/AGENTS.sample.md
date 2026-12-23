@@ -6,10 +6,13 @@
    （Style／Review 兩節要貼的原文在本課程 repo 的
     templates/coding-review-principles.md；Review 節另外提到的
     templates/pr-checklist.md 是衍生的可勾選版，不是要貼進這兩節的內容。
-    這些路徑離開本 repo 就不存在，請一併複製走或先把內容貼進來。）
+    這些路徑離開本 repo 就不存在，請一併複製走或先把內容貼進來；
+    也因此下面提到它們時只寫路徑、不做成相對連結——改名搬走後連結會斷。）
 2. 逐節把 <> 佔位符換成你專案的實況；用不到的節直接刪掉。
    （佔位符跨行沒關係：HTML 標籤必須以 ASCII 字母開頭，`<` 後接中文
-    會被 CommonMark 當一般文字轉義顯示，不會被當成標籤而隱藏。）
+    會被 CommonMark 當一般文字轉義顯示，不會被當成標籤而隱藏。
+    要留英文開頭的佔位符時就不同了：<your-service> 會被當成 HTML 標籤，
+    渲染後看不到，請改寫成 `<your-service>`（加反單引號）或 [your-service]。）
 3. Claude Code 使用者另建一個 CLAUDE.md，內容只要一行：@AGENTS.md
    （VS Code Copilot 會直接讀 root 的 AGENTS.md，不用額外設定；
     Windows 環境不要用 symlink——會被 git checkout 成純文字檔而靜默失效。）
@@ -48,12 +51,12 @@ docs/       <文件>
 
 ## 程式碼撰寫原則（Style）
 
-<貼上本課程 `templates/coding-review-principles.md` 的「程式碼撰寫原則」十條，
+<貼上本課程 repo 的 `templates/coding-review-principles.md`「程式碼撰寫原則」十條，
 或放你團隊 style guide 的連結。>
 
 ## Code Review 原則（Review）
 
-<貼上本課程 `templates/coding-review-principles.md` 的「簡易 Code Review 原則」八條。
+<貼上本課程 repo 的 `templates/coding-review-principles.md`「簡易 Code Review 原則」八條。
 可勾選版見本課程 repo 的 `templates/pr-checklist.md`：那份依作者／reviewer 重新分組，
 八條攤成 8 項，另補進撰寫十條的第 1、4、9 條共 4 項（第 4 條在作者／reviewer 兩區
 各一項）與兩項課程特有檢查，合計 14 項，比這八條多，不是一對一對應。

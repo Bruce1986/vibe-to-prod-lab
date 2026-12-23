@@ -199,17 +199,15 @@
    十七張，已排除程式碼區塊內的 `#` 註解行）單元二為 18 張，狀態表才是對的、舊日誌
    漏算了標題頁。兩行都在本 PR 之前就存在、本 PR 也未動 `slides/02-llm-quality.md`，
    屬歷史記述誤差，是否訂正留給 owner。
-3. （第 10 輪）`pr-checklist.md` 開頭八行（14 項的組成、兩份會漂移而 CI 不會察覺）
-   是課程內部的維護說明，但這份檔案的設計用途就是整段貼進讀者的 PR template——貼走
-   之後，他團隊每一個 PR 的描述頂端都會出現這段。建議包進 `<!-- -->`（PR template
-   的標準慣例：複製得走、編輯的人看得到、render 出來不顯示），或移到 checkbox 之後
-   並補上「給教材維護者」限定語——姊妹檔 `coding-review-principles.md` 有這句免責
-   語、這份沒有，兩份對同一件事的處理不對稱。
-4. （第 10 輪）`coding-review-principles.md` 檔頭的來源／維護者說明同理：若希望整檔
-   可以安全複製走，那幾段也適合包進 `<!-- -->`。
-5. （第 10 輪）`AGENTS.sample.md:11-12` 新增的 CommonMark 說明與本 PR 的目的（修懸空
-   引用）無關，屬夾帶；而且只講了安全的一半——中文開頭的佔位符確實會被轉義顯示，但
-   讀者照 Usage 步驟 2 換成 `<your-service>` 這種**英文開頭**的佔位符，就會被當成
-   HTML 標籤吃掉、render 後憑空消失。要嘛移出本 PR，要嘛補上這個但書。（本機未安裝
-   任何 markdown renderer、且審查期間禁用網路，此條依 CommonMark §6.6 規格推導，
-   **未實際 render 驗證**。）
+
+2026-12-24 補記：原本列在這裡的另外三條（都是第 10 輪查到）已依 Gemini 的同方向意見處理：
+
+- `pr-checklist.md` 開頭的帶回禮說明、14 項組成與維護說明，整段包進 `<!-- -->`；
+  `coding-review-principles.md` 檔頭的來源／維護者說明也包進去，檔尾「請一併更新
+  `pr-checklist.md`」併入同一段。整檔複製走時不會顯示在讀者的 PR 描述或文件上。
+- `AGENTS.sample.md` 的 CommonMark 說明補上另一半：英文開頭的佔位符（如
+  `<your-service>`）會被當成 HTML 標籤，要加反單引號或改用方括號。這次以 GitHub 的
+  Markdown API 實際 render 過：裸的 `<your-service>` 不見了，加反單引號與方括號的
+  兩種都看得到，`<` 後接中文的也看得到。
+- 沒有採納「把 `templates/…` 路徑改成相對連結」：`AGENTS.sample.md` 與 `pr-checklist.md`
+  都會被搬到別的 repo，搬走後連結會斷。理由已寫在兩份檔案開頭的註解裡。
