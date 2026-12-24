@@ -26,4 +26,6 @@ GitHub Actions 的 runner 上）考同一份 golden 卷——零 API key、零�
    Pipeline 的日常用法。
 6. 歷史註記（學員問起就講）：本加分關原以 GitHub Models 免費推論實作，
    該服務 2026-07-30 全面退役；因為 golden set 與 provider 是解耦的，
-   遷移只改了一行 provider 設定——平台會死，eval 資產不會。
+   遷移時題目與 prompt 一字未改、斷言要驗的東西也一樣；改的是 provider 設定與
+   生成參數、模型佈建（在 runner 上裝 Ollama、拉模型），以及斷言的寫法（改成
+   防禦性，殘缺輸出判 Fail 而不是拋 Error）——平台會死，eval 資產不會。

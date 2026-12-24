@@ -492,6 +492,10 @@
 - 沒有採納「把三段斷言抽成共用 JS」：讀過 promptfoo 0.121.19 的原始碼，`value` 支援
   `file://`，所以改寫檔頭註解，寫明不抽是取捨、不是工具限制。
 - 以上八種改法在改動前後各跑一次：舊版六種判錯，新版八種都對。
-- 仍待 owner：`.claude/skills/local-eval/SKILL.md` 第 6 步「只改了一行 provider 設定」
-  （Gemini 也提了同一條；owner 先前裁示該檔不動）。
+- **owner 2026-12-24 裁決：此檔僅放行改這一句**——`.claude/skills/local-eval/SKILL.md`
+  第 6 步的「遷移只改了一行 provider 設定」（先前裁示該檔不動，Gemini 也提了同一條）。
+  已改成與 `docs/02-llm-quality.md`、lab2 README 一致：題目與 prompt 未改、斷言要驗的東西
+  相同；改的是 provider 設定與生成參數、模型佈建、斷言寫法。對照 `origin/main` 的
+  `promptfooconfig.live.yaml`、`tests.live.yaml` 與 `app/` 確認過。同檔其他內容沒有動
+  （包括「同一份考卷拿 3/3」與沒標時點的「約 3 分鐘」）。
 - 本條目寫下時全套 pytest 105 綠 1 skip、`ruff check` 乾淨。
