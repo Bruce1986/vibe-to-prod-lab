@@ -90,6 +90,150 @@
   provider 設定、生成參數、模型佈建與斷言寫法加固——不是「只改一行」，
   這點在 docs/02-llm-quality.md 已誠實寫明，兩處說法須一致）。
 
+### 2026-08-21（templates/ 補課堂講義十條＋八條）
+
+- `templates/AGENTS.sample.md` 的 Style／Review 兩節原本寫「貼上課程講義的十條／
+  八條原則」，但 repo 裡沒有這份講義——引用是懸空的。改法：把原則移植成
+  `templates/coding-review-principles.md`（來源為 website repo 的備課文件
+  `docs/2026-08-18-ntu-course-prep.md` 第 5、6 節，owner 已定稿），兩節改指實檔。
+- 同步四處引用：根 `AGENTS.md` 結構地圖、`README.md` 的 repo 地圖與「搬回團隊」
+  FAQ、`slides/03-production-quality.md` 的「帶回團隊的三件禮物」→ 四件。
+  （前一版只改了 AGENTS.md，README 與投影片還停在三項，學生照著帶回會漏掉新檔。）
+- `AGENTS.sample.md` 的 Usage 步驟 1 補一句：`templates/…` 這些相對路徑離開本 repo
+  就不存在，要一併複製或先把內容貼進來。
+- 已知未解（留給 owner 裁決，非本 PR 範圍）：
+  - 十八條原則目前有三份人工同步的副本（備課文件、`coding-review-principles.md`、
+    `pr-checklist.md` 的衍生版），CI 沒有任何機制防漂移。已在兩份 templates 互相
+    標註「改動請同步」，但沒有自動守門。
+  - `quality.yml` 的三關是三個 job：`lint-test`（ruff 與 pytest 同一關）、
+    `golden-eval`、`deploy-gate`；`slides.yml` 把 markdown 交給 marp 建成 HTML、
+    產索引頁與鏡像用 artifact 後部署 Pages，全程不檢查內容對不對。全 CI 沒有
+    markdown lint 或連結檢查，文件斷鏈不會被擋下。
+- 第 4 輪（Opus tracer）修掉前幾輪自己寫錯的三句話：`pr-checklist.md` 與
+  `coding-review-principles.md` 都把前者說成「那八條的精簡版」，但它其實有 14 項，
+  比八條**多**不是精簡（當時順手寫的組成拆解加不起來，第 7 輪已重算）；
+  「兩份 templates 互相標註要同步」當時只做了單向（只有 pr-checklist 那一邊），
+  已補齊反方向；WORKLOG 原寫「`quality.yml` 只跑 ruff check」也不實——它還跑
+  pytest 與 golden-eval，正是本課程投影片拿來當「三關品質管線」教材的那份。
+- 第 5 輪（學員實作／逐條事實查證／資訊架構三個視角）三條，都是本次改動自己帶進來的：
+  - 「精簡版」的說法上一輪只在 `coding-review-principles.md` 與 `pr-checklist.md`
+    改掉，`AGENTS.sample.md` 那句是同一次改動新加的、仍寫「可勾選的精簡版」，於是
+    三份 templates 對同一件事各自表述。已一併改成「可勾選版……共 14 項比這八條多」。
+  - `coding-review-principles.md` 開頭指向 `AGENTS.sample.md` 的相對連結，在讀者照
+    `AGENTS.sample.md` 自己的步驟 1「複製到 repo 根目錄改名為 AGENTS.md」之後就指不到
+    檔案——正是本 PR 要修的那類懸空引用，反向重製了一份。已改成不可點的路徑說明。
+    （當時判定另兩條 `pr-checklist.md` ↔ `coding-review-principles.md` 的互指「不受
+    影響，那兩檔是整批複製、不改名」——**第 6／7 輪證明這個判定是錯的，已改**。）
+  - 投影片講者備忘的秒數對不上：件數從三改四時，「三個檔案各 30 秒」（＝90 秒，剛好
+    是同一行標的 1.5 分）改成「四個檔案各 20 秒」只剩 80 秒。已補上末段 Template
+    說明的 10 秒，讓算式回到 1.5 分。
+  本輪查證屬實、勿重審：撰寫十條與 Review 八條對備課文件 §5/§6 逐行比對仍 100% 逐字
+  相符（比對程式做過反向突變，改一個詞即轉紅）；`pr-checklist.md` 實數 8＋6＝14 項；
+  `templates/` 四個檔案與 README／AGENTS.md／投影片三處清單一致；`labs/*/AGENTS.md`、
+  `.claude/skills/*/SKILL.md`、`.github/copilot-instructions.md` 本來就不列舉 templates
+  內容，不需跟著改。
+- 第 6／7 輪（教學時間表／語言用詞／範圍與紀錄誠實性三個視角，另加一次 Codex 獨立審）
+  五條全修：
+  - 上面那條「`quality.yml` 三關」在第 4 輪被改寫時**改錯了**：三關是三個 job
+    （`lint-test`／`golden-eval`／`deploy-gate`），不是 ruff／pytest／golden-eval
+    三項——把 lint-test 拆成兩關又漏掉 deploy-gate，正好與同一個 PR 也動到的
+    `slides/03-production-quality.md`（第 36–46 行的 `quality.yml` 節錄，本 PR 未改
+    那幾行）自相矛盾；順帶「slides.yml 只涵蓋 Python 與 prompt」也不對，它處理的
+    是 markdown。兩處已改。（獨立的 reviewer 與 Codex 各自抓到同一條。）
+  - 「14 項」的組成拆解一直加不起來：原寫「八條重新分組＋撰寫十條第 1、9 條＋兩項
+    課程特有」＝12，卻宣稱 14；`coding-review-principles.md` 那份還同時寫「第 7 條
+    沒有對應項」，實際只剩 11。逐項比對後重寫成加得起來的版本：Review 八條攤成 8 項
+    （第 5 條拆成「幻覺 API」與「更嚴標準」，第 7 條無對應項）＋撰寫十條第 1、4、9 條
+    共 4 項（第 4 條在作者與 reviewer 兩區各一項）＋課程特有 2 項＝14。審查當下寫過
+    一支比對程式核對「宣稱組成合計＝實際 checkbox 數」、並反向突變確認任一數字寫錯
+    會轉紅——**那是一次性驗證，沒有落地成 CI 守門**（本 PR 是 docs-only，未新增任何
+    腳本）；日後改動仍要靠人記得。
+    reviewer 區的「邊界條件與錯誤路徑有測到」與 Review 第 5 條的「邊界條件、錯誤處理」
+    重疊，歸給撰寫十條第 4 條是兩種可辯護分法之一，已在 `pr-checklist.md` 就地註明。
+  - `templates/` 三份檔案之間不再使用相對連結，一律寫成 repo 根目錄起算的路徑：
+    `pr-checklist.md` 的用法就是整段貼進 `.github/pull_request_template.md`，一搬
+    位置相對連結就斷。第 5 輪只修了指向 `AGENTS.sample.md` 的那一條，當時判定另兩條
+    互指「不受影響」是錯的。
+  - `AGENTS.sample.md` 的 Usage 把 `pr-checklist.md` 也說成 Style／Review 兩節「要貼
+    的原文」，但本文只叫人貼 `coding-review-principles.md`，checklist 是衍生版；已
+    改寫。同節引用的章節名補上「簡易」二字，與來源標題的主標一致（沿用 Style 節的
+    慣例，略去「（AI 時代版）」）。
+  - `coding-review-principles.md` 的「修改請與來源文件同步」對複製走的人不可能履行
+    （來源檔在講師的另一個 repo）。已限定為「給教材維護者」，並明講複製走的人不受
+    此約束。
+- 第 8 輪（Opus tracer 迴歸）未另立條目，其七條修正就地併入上面各段，見 commit
+  `5fc8f0e`。
+- 第 9 輪（迴歸審第 8 輪的修正／不看 diff 的全文通讀／讀者操作路徑三個視角）三條全修：
+  - **第 8 輪自稱修好的「第三處加不起來」其實沒修好**：`AGENTS.sample.md` 的「共 14
+    項」總數一直是對的，錯的是組成——第 8 輪把拆解從「重新分組＋課程特有」（8＋2＝10）
+    補成「＋撰寫十條第 1、4、9 條」（8＋3＋2＝13），仍對不上 14，因為漏搬了讓算式成立
+    的「第 4 條在作者／reviewer 兩區各一項」。顯眼的算式錯誤只是被換成隱蔽的。兩個
+    獨立視角各自抓到同一條。已比照另兩份的寫法補上，並拆掉外層括號，讓三段數字各
+    自可數。
+  - `pr-checklist.md` 與 `coding-review-principles.md` 互指對方時漏了「本課程 repo 的」
+    限定語。這兩份的設計用途就是被整段複製到讀者自己的 repo（前者甚至指名貼進
+    `.github/pull_request_template.md`），一搬走 `templates/…` 就失去語境，正是本 PR
+    要根除的同一類缺陷。兩處互指已補上，與 `AGENTS.sample.md` 開頭既有的寫法一致
+    （第 10 輪補記：`AGENTS.sample.md:57` 的同類引用當時仍是裸的，已於第 10 輪補上，
+    所以第 9 輪這句原寫「已補齊」是過度宣稱）。
+  - WORKLOG 引用的「`slides/03-production-quality.md` 第 38–44 行」少算一行：該
+    `quality.yml` 節錄的 fenced block 是第 36–46 行，38–44 會把 `deploy-gate` 的最後
+    一行切掉。已改為 36–46。
+  本輪查證屬實、勿重審：`pr-checklist.md` 實數 8＋6＝14（作者區 8、reviewer 區 6）；
+  三份 templates 的組成拆解現在各自加總皆為 8＋4＋2＝14；`quality.yml` 三個 job 與
+  投影片節錄、WORKLOG 描述三方一致；`slides.yml` 的建置／索引頁／鏡像 artifact／
+  部署四步與 WORKLOG 描述一致；`templates/` 四檔清單與 `README.md`、`AGENTS.md`、
+  投影片三處一致；全 repo md 相對連結無懸空。
+- 第 10 輪（Opus tracer ×2：迴歸審第 9 輪的修正／對抗性複驗前九輪的「已定案」清單）
+  ——**十條／八條／checklist 的內容零 finding，六條落在 WORKLOG、README、`slides/03` 與 `AGENTS.sample.md` 對範本的描述與引用**：
+  - **第 9 輪的更正句自己寫錯了它在更正什麼**：原寫「第 8 輪把總數從錯的 10 改成
+    14」，但 `git show 5fc8f0e` 的 `-`／`+` 兩行都寫著「共 14 項」——總數從未被動過，
+    第 8 輪改的是組成拆解。已改正。（commit `be8fee2` 的訊息有同一處措辭；squash
+    merge 時會被 PR 標題／內文取代，故不改寫歷史。）
+  - 第 9 輪把自己的條目插在第 6／7 輪的「留給 owner」段落**之前**，使那段的「本輪」
+    變成指第 9 輪，又與緊接著的「另一項（第 9 輪查到）」自相矛盾。已把所有待裁決
+    事項集中成本節末尾一塊，並逐項標明是哪一輪查到的。
+  - 第 9 輪宣稱限定語「已補齊」，但 `AGENTS.sample.md:57` 的 `templates/pr-checklist.md`
+    仍是裸的——**漏的就在它自己重寫的那一行**。已補上，並把過度宣稱就地改掉。
+  - WORKLOG 原本跳過第 8 輪沒立條目（輪次只有 4／5／6-7／9），第 9 輪卻通篇以「第 8
+    輪」為主詞，讀者無從得知它做了什麼。已在第 9 輪條目前補一行指向 `5fc8f0e`。
+  - `README.md` 的 repo 地圖寫「PR checklist」，但同檔 FAQ 與 `AGENTS.md` 都寫
+    `pr-checklist.md`，同一份檔案內兩種寫法。已統一成帶副檔名。
+  - `README.md` 與 `slides/03` 把**整個** `coding-review-principles.md` 說成「Style／
+    Review 兩節要貼的原文」，但 `AGENTS.sample.md` 說的是只貼「十條」與「八條」兩個
+    清單。整檔貼走會把檔頭的來源／維護者說明一併帶進學員的 `AGENTS.md`，而那是 AI
+    agent 每次 session 當專案指令讀的檔案——正是本 PR 要根除的那類缺陷在上一層重製。
+    已把兩處改成指明只貼那十條與八條。
+  對抗性複驗（第二位 tracer 不採信前幾輪結論、全部從原始檔重推）七條全數站得住：
+  checkbox 實數 14、三份組成拆解 8＋4＋2 與 14 個 checkbox 逐項對得上（獨立重建歸屬
+  表）、十條＝10／八條＝8、對備課文件的逐字移植位元組級相符（含反向突變對照組確認
+  會轉紅）、`quality.yml` 三 job 三方一致、`templates/` 四檔清單四處一致、相對連結
+  0 懸空。**前九輪每輪必有的「算術／跨檔一致性」缺陷，這一輪歸零。**
+
+留給 owner（審查查到、但不宜由審查逕自決定）：
+
+1. （第 6／7 輪）`slides/03-production-quality.md` 逐頁講者備忘加總 19 分，該單元
+   標的 22 分（line 20「15:16 開講」到 line 178「15:38 實作」），差 3 分沒有落在任何
+   一頁。此落差在本 PR 之前就存在（本 PR 未增減頁數、也未改動其他頁的分鐘數），要補
+   在開場還是攤進各頁是教學安排，留給講者決定。
+2. （第 9 輪）本檔開頭狀態表寫三份 deck「13／18／12 張」，但 2026-07-15 的日誌寫
+   「13／17／12」「單元二 12→17 張」。依 `headingDivider: 2` 實際計算（H1 一張＋H2
+   十七張，已排除程式碼區塊內的 `#` 註解行）單元二為 18 張，狀態表才是對的、舊日誌
+   漏算了標題頁。兩行都在本 PR 之前就存在、本 PR 也未動 `slides/02-llm-quality.md`，
+   屬歷史記述誤差，是否訂正留給 owner。
+
+2026-12-24 補記：原本列在這裡的另外三條（都是第 10 輪查到）已依 Gemini 的同方向意見處理：
+
+- `pr-checklist.md` 開頭的帶回禮說明、14 項組成與維護說明，整段包進 `<!-- -->`；
+  `coding-review-principles.md` 檔頭的來源／維護者說明也包進去，檔尾「請一併更新
+  `pr-checklist.md`」併入同一段。整檔複製走時不會顯示在讀者的 PR 描述或文件上。
+- `AGENTS.sample.md` 的 CommonMark 說明補上另一半：英文開頭的佔位符（如
+  `<your-service>`）會被當成 HTML 標籤，要加反單引號或改用方括號。這次以 GitHub 的
+  Markdown API 實際 render 過：裸的 `<your-service>` 不見了，加反單引號與方括號的
+  兩種都看得到，`<` 後接中文的也看得到。
+- 沒有採納「把 `templates/…` 路徑改成相對連結」：`AGENTS.sample.md` 與 `pr-checklist.md`
+  都會被搬到別的 repo，搬走後連結會斷。理由已寫在兩份檔案開頭的註解裡。
+
 ### 2026-09-11（加分關的結果判讀：把「沒作答」與「答錯」分開）
 
 - **問題**：eval-local 原本用「Ollama daemon 還活著」＋「output.json 存在
