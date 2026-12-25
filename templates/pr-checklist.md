@@ -1,7 +1,21 @@
 # PR 品質 Checklist（AI 時代版）
 
+<!--
 課程「從 Vibe Coding 到 Production Architecture」下午場的帶回禮：
-貼進你的 PR template，或直接給 AI 當自我檢查清單。
+貼進你的 PR template（例如 .github/pull_request_template.md），或直接給 AI 當自我檢查清單。
+這段包在 HTML 註解裡，整檔貼走也不會顯示在 PR 描述上；不需要的話可以直接刪掉。
+
+這是本課程 repo 的 templates/coding-review-principles.md 可勾選版，不是逐項一對一。
+14 項的組成：8 項出自 Review 八條（第 5 條拆成「幻覺 API」與「更嚴標準」兩項；
+第 7 條「對事不對人」是 review 態度，沒有可勾選的對應項）、4 項出自撰寫十條第 1、
+4、9 條（第 4 條在作者與 reviewer 兩區各一項；reviewer 區那一項與 Review 第 5 條的
+「邊界條件、錯誤處理」重疊，這裡歸在撰寫十條）、2 項是本課程特有（LLM 輸出契約、
+golden set 回歸）。
+上面的檔案路徑刻意不寫成相對連結：本檔會被貼到別的 repo，搬動位置後相對路徑就斷了。
+
+給教材維護者：兩份會各自漂移而 CI 不會察覺，改動任一份時請一併確認另一份。
+複製走的人不受這條約束。
+-->
 
 ## 提交前（作者——不論人或 AI）
 
