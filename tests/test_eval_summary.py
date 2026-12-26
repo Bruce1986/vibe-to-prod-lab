@@ -370,6 +370,56 @@ def test_baseline_comparison_is_dropped_for_more_questions_too(tmp_path):
     assert "曾以這" not in summary
 
 
+def test_baseline_comparison_is_dropped_when_a_question_is_replaced(tmp_path):
+    """題數一樣是 3、但其中一題換了內容，就不是同一份考卷，不能印歷史的 3/3。"""
+    data = json.loads(ANSWERED.read_text(encoding="utf-8"))
+    data["results"]["results"][0]["vars"]["input"] = "一杯小杯冬瓜茶無糖去冰"
+    replaced = tmp_path / "output.json"
+    replaced.write_text(json.dumps(data), encoding="utf-8")
+    summary = run_summary(replaced)
+    assert "3 題小樣卷" in summary
+    assert "沒有可比的對照組" in summary
+    assert "曾以這" not in summary
+
+
+def test_baseline_comparison_is_dropped_when_a_question_is_repeated(tmp_path):
+    """同一題貼了兩次、少了另一題：每一題都在歷史清單裡，但仍不是同一份考卷。"""
+    data = json.loads(ANSWERED.read_text(encoding="utf-8"))
+    rows = data["results"]["results"]
+    rows[2]["vars"]["input"] = rows[0]["vars"]["input"]
+    repeated = tmp_path / "output.json"
+    repeated.write_text(json.dumps(data), encoding="utf-8")
+    summary = run_summary(repeated)
+    assert "沒有可比的對照組" in summary
+    assert "曾以這" not in summary
+
+
+def test_baseline_comparison_is_dropped_when_question_text_is_missing(tmp_path):
+    """結果列裡沒有題目文字時無從比對，不可以當成同一份考卷，也不可以整支崩掉。"""
+    data = json.loads(ANSWERED.read_text(encoding="utf-8"))
+    data["results"]["results"][0].pop("vars")
+    target = tmp_path / "output.json"
+    target.write_text(json.dumps(data), encoding="utf-8")
+    summary = run_summary(target)
+    assert COMPLETE_HEADING in summary
+    assert "沒有可比的對照組" in summary
+    assert "曾以這" not in summary
+
+
+def test_baseline_comparison_is_kept_when_questions_are_reordered(tmp_path):
+    """同樣 3 題只是換順序，仍是同一份考卷，對照組要照常印。"""
+    data = json.loads(ANSWERED.read_text(encoding="utf-8"))
+    rows = data["results"]["results"]
+    rows.reverse()
+    for index, row in enumerate(rows):
+        row["testIdx"] = index
+    reordered = tmp_path / "output.json"
+    reordered.write_text(json.dumps(data), encoding="utf-8")
+    summary = run_summary(reordered)
+    assert "曾以這 3 題拿 3/3" in summary
+    assert "沒有可比的對照組" not in summary
+
+
 def test_row_count_is_shown_when_it_differs_from_question_count(tmp_path):
     """單一 provider、同一題出現兩列時，要把列數講出來。
 

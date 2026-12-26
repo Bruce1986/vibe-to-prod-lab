@@ -31,7 +31,15 @@ const MODEL = process.env.MODEL || '未知模型';
 // 歷史對照是固定事實，**一律寫死、不要內插本次的數字**：3/3 是 2026-07-15 用
 // 3 題考 gpt-4o-mini 的實測，33 個百分點是 1/3 的算術。把本次題數代進這幾句，
 // 題數一變就會印出捏造的歷史量測與錯誤的算術。
-const BASELINE_QUESTIONS = 3;
+// 考的是哪 3 題也一併寫死（抄自當時 commit 604242d 的 tests.live.yaml，出處見
+// WORKLOG ㊹）：本次的題目要跟這 3 題一樣，才能說「曾以這 3 題拿 3/3」。
+// 你改了 tests.small.yaml 的題目時**不要**跟著改這裡——gpt-4o-mini 沒考過你的新題目。
+const BASELINE_INPUTS = [
+  '我要一杯大杯珍珠奶茶，半糖少冰',
+  '一杯大杯珍珠奶茶全糖去冰，加跳跳糖',
+  '來點好喝的',
+];
+const BASELINE_QUESTIONS = BASELINE_INPUTS.length;
 
 /** 讀 output.json，回傳 {kind:'unreadable', detail} 或 {kind:'ok', rows, stats}。 */
 function readResults(path) {
@@ -100,6 +108,13 @@ function countDistinct(rows, pick) {
     }
   });
   return { count: seen.size, complete: missing === 0 };
+}
+
+/** 歷史那 3 題是不是都在本次的考卷裡？只看題目文字，順序不同也算。
+ *  呼叫端要先確認本次也是 3 題，兩個條件都成立才是同一份考卷。 */
+function hasAllBaselineQuestions(rows) {
+  const inputs = new Set(rows.map((row) => row.vars && row.vars.input));
+  return BASELINE_INPUTS.every((input) => inputs.has(input));
 }
 
 function summarize(path) {
@@ -205,13 +220,15 @@ function summarize(path) {
       `- 沒有可比的對照組：本次 ${rows.length} 筆結果裡有 ${unanswered} 筆沒拿到模型輸出，` +
         `歷史的 gpt-4o-mini 3/3 是 ${BASELINE_QUESTIONS} 題全部作答，兩者不是同一份量測`,
     );
-  } else if (questions === BASELINE_QUESTIONS) {
+  } else if (questions !== BASELINE_QUESTIONS) {
+    lines.push(`- 沒有可比的對照組：歷史上的 gpt-4o-mini 3/3 考的是 3 題，本次是 ${questions} 題`);
+  } else if (!hasAllBaselineQuestions(rows)) {
+    lines.push('- 沒有可比的對照組：本次雖然也是 3 題，但題目內容跟歷史上 gpt-4o-mini 考 3/3 的那 3 題對不上');
+  } else {
     lines.push('- 對照組：雲端 gpt-4o-mini 曾以這 3 題拿 3/3（2026-07-15 實測）');
     lines.push('  （但書：3/3 那次跑的是舊版單行斷言，本次跑的是現在的防禦性斷言，');
     lines.push('  兩次的斷言寫法不同；而且 3 題的樣本小到單題翻面就是 33 個百分點。');
     lines.push('  這個對照足以說明「同一份 golden 可以換模型重考」，但不是精確的模型能力量測。）');
-  } else {
-    lines.push(`- 沒有可比的對照組：歷史上的 gpt-4o-mini 3/3 考的是 3 題，本次是 ${questions} 題`);
   }
   if (unanswered > 0) {
     lines.push('');
