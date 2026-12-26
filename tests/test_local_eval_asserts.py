@@ -14,6 +14,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -121,6 +122,14 @@ CORE_DESCRIPTIONS = [
 ]
 
 
+def _yaml_value(text):
+    """單行的 YAML 值：去掉行尾註解、前後空白與成對的外層引號，只留內容。"""
+    value = re.sub(r"\s+#.*$", "", text).strip()
+    if value[:1] in ('"', "'") and value[-1:] == value[:1]:
+        value = value[1:-1]
+    return value
+
+
 def _all_assert_bodies():
     """從 tests.small.yaml 取出每一段區塊式 javascript 斷言：[(題目 description, 程式碼)]。
 
@@ -142,7 +151,7 @@ def _all_assert_bodies():
         if raw.startswith("- "):
             description = None
         if raw.startswith(("- description:", "  description:")):
-            description = raw.split(":", 1)[1].strip()
+            description = _yaml_value(raw.split(":", 1)[1])
         # 區塊符號後面允許 `-`／`+` 與行尾註解（`value: |-  # …`），都是合法 YAML。
         if re.fullmatch(r"value:\s*\|[-+]?(\s+#.*)?", raw.strip()):
             current, indent = [], len(raw) - len(raw.lstrip()) + 2
@@ -184,6 +193,44 @@ def test_extracted_three_assertion_bodies():
     assert len(bodies) == 3
     for body in bodies:
         assert "return" in body
+
+
+def _write_small_tests(tmp_path, descriptions):
+    """現寫一份只有題名與斷言的小樣卷；不拿 repo 裡那份改，學員改了它才不會牽連這裡。"""
+    path = tmp_path / "tests.small.yaml"
+    path.write_text(
+        "".join(
+            f"- description: {description}\n"
+            "  assert:\n"
+            "    - type: javascript\n"
+            "      value: |\n"
+            f"        return {index};\n"
+            for index, description in enumerate(descriptions)
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["{}", '"{}"', "'{}'", "{}  # 註解", '"{}"  # 註解', "'{}'  # 註解", "{}   "],
+)
+def test_descriptions_are_matched_regardless_of_yaml_style(tmp_path, monkeypatch, template):
+    """題名加引號、行尾註解或行尾空白，YAML 讀到的值都一樣，不該讓本檔變紅。"""
+    path = _write_small_tests(tmp_path, [template.format(name) for name in CORE_DESCRIPTIONS])
+    monkeypatch.setattr(sys.modules[__name__], "TESTS_SMALL", path)
+    assert _assert_bodies() == ["return 0;", "return 1;", "return 2;"]
+
+
+@pytest.mark.parametrize("template", ["{}#2", '"{} #2"', "新的{}"])
+def test_renamed_description_is_still_caught(tmp_path, monkeypatch, template):
+    """放寬寫法之後，題名真的被改掉時仍要紅（前面沒空白、或在引號裡的 # 不是註解）。"""
+    first, *rest = CORE_DESCRIPTIONS
+    path = _write_small_tests(tmp_path, [template.format(first), *rest])
+    monkeypatch.setattr(sys.modules[__name__], "TESTS_SMALL", path)
+    with pytest.raises(AssertionError, match=first):
+        _assert_bodies()
 
 
 def test_three_scanners_stay_byte_identical():
