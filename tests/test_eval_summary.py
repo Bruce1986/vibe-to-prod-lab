@@ -550,17 +550,17 @@ def test_eval_is_time_boxed_inside_its_step():
     )
 
 
-def eval_step_run_block():
-    """取出「本地模型評測」step 的 run block（去掉 YAML 的縮排）。"""
+def step_run_block(name):
+    """取出 eval-local.yml 裡名稱以 `name` 開頭的 step 的 run block（去掉 YAML 的縮排）。"""
     lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
     start = next(
-        (i for i, ln in enumerate(lines) if ln.strip().startswith("- name: 本地模型評測")), None
+        (i for i, ln in enumerate(lines) if ln.strip().startswith(f"- name: {name}")), None
     )
-    assert start is not None, "找不到『本地模型評測』這個 step——測試已對不上 workflow"
+    assert start is not None, f"找不到『{name}』這個 step——測試已對不上 workflow"
     run = next(
         (i for i in range(start + 1, len(lines)) if lines[i].strip() == "run: |"), None
     )
-    assert run is not None, "『本地模型評測』step 應該是 `run: |` 的多行 block"
+    assert run is not None, f"『{name}』step 應該是 `run: |` 的多行 block"
     key_indent = len(lines[run]) - len(lines[run].lstrip())
     body = []
     for ln in lines[run + 1 :]:
@@ -569,6 +569,42 @@ def eval_step_run_block():
         body.append(ln)
     indent = min(len(ln) - len(ln.lstrip()) for ln in body if ln.strip())
     return "\n".join(ln[indent:] for ln in body) + "\n"
+
+
+def run_step(tmp_path, name, fakes, cwd, env):
+    """照 Actions 的方式（`bash -e`，沒有 pipefail）實跑某個 step 的 run block。
+
+    `fakes` 是 {指令名: 腳本內容}。PATH 只給這些替身與系統基本指令，不接使用者的
+    PATH：run block 若呼叫了沒被替換的指令，寧可找不到而紅，也不要真的執行。
+    逾時時殺整個行程群組，不留孤兒。回傳（離開碼, stdout, stderr）。
+    """
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for command, body in fakes.items():
+        fake = fake_bin / command
+        fake.write_text(body, encoding="utf-8")
+        fake.chmod(0o755)
+    script = tmp_path / "step.sh"
+    script.write_text(step_run_block(name), encoding="utf-8")
+    proc = subprocess.Popen(
+        [BASH, "-e", str(script)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(cwd),
+        env={"PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin", **env},
+        start_new_session=True,
+    )
+    try:
+        out, err = proc.communicate(timeout=30)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        pytest.fail(f"『{name}』的 run block 30 秒內沒有結束（已殺掉整個行程群組）")
+    return (
+        proc.returncode,
+        out.decode("utf-8", errors="replace"),
+        err.decode("utf-8", errors="replace"),
+    )
 
 
 # 假的 timeout：把 `-o <檔名>` 指定的檔案寫成一個記號，再以 FAKE_EXIT 結束。
@@ -612,6 +648,10 @@ FAKE_NPX = """#!/bin/sh
 echo "測試替身：npx 沒有經過 timeout 就被呼叫了：$*" >&2
 exit 97
 """
+# 假的 ollama：把每個引數各寫一行到 OLLAMA_ARGS，不連網、不拉模型。
+FAKE_OLLAMA = """#!/bin/sh
+printf '%s\\n' "$@" > "$OLLAMA_ARGS"
+"""
 BASH = shutil.which("bash")
 
 
@@ -619,10 +659,13 @@ BASH = shutil.which("bash")
 # （讀不懂 Windows 路徑），而 write_text 在 Windows 會寫出 CRLF，假指令的 shebang
 # 變成 `#!/bin/sh\r`。兩者都會整批假紅、跟 workflow 對錯無關。這條守的是
 # Actions（ubuntu）上的 bash 行為，quality.yml 的 lint-test 一定會跑到。
-@pytest.mark.skipif(
+needs_posix_bash = pytest.mark.skipif(
     BASH is None or os.name == "nt",
     reason="需要 POSIX 環境的 bash 才能照 Actions 的方式執行 run block（CI 上一定會跑）",
 )
+
+
+@needs_posix_bash
 @pytest.mark.parametrize(
     ("label", "promptfoo_exit", "ollama_alive", "node_exit", "expect_in", "expect_not_in"),
     [
@@ -649,50 +692,26 @@ def test_eval_step_keeps_promptfoo_exit_code_and_writes_summary(
     curl／node／npx 換成只偽造離開碼的假指令（npx 被直接呼叫就紅，見 FAKE_NPX），驗 step 的離開碼與 step summary 的內容；
     對措辭改動不敏感，只綁定各分支的關鍵字。
     """
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    fakes = (
-        ("timeout", FAKE_TIMEOUT), ("node", FAKE_NODE), ("curl", FAKE_CURL), ("npx", FAKE_NPX)
-    )
-    for name, body in fakes:
-        script = fake_bin / name
-        script.write_text(body, encoding="utf-8")
-        script.chmod(0o755)
     workdir = tmp_path / "work"
     workdir.mkdir()
     summary_file = tmp_path / "step_summary.md"
     summary_file.write_text("", encoding="utf-8")
-    script = tmp_path / "step.sh"
-    script.write_text(eval_step_run_block(), encoding="utf-8")
-
-    # PATH 只給替身與系統基本指令，不接使用者的 PATH：run block 若呼叫了沒被替換的
-    # 指令，寧可找不到而紅，也不要真的執行。逾時時殺整個行程群組，不留孤兒。
-    proc = subprocess.Popen(
-        [BASH, "-e", str(script)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=str(workdir),
+    code, stdout, stderr = run_step(
+        tmp_path,
+        "本地模型評測",
+        {"timeout": FAKE_TIMEOUT, "node": FAKE_NODE, "curl": FAKE_CURL, "npx": FAKE_NPX},
+        cwd=workdir,
         env={
-            "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin",
             "GITHUB_STEP_SUMMARY": str(summary_file),
             "FAKE_EXIT": str(promptfoo_exit),
             "FAKE_CURL_EXIT": "0" if ollama_alive else "7",
             "FAKE_NODE_EXIT": str(node_exit),
         },
-        start_new_session=True,
     )
-    try:
-        out, err = proc.communicate(timeout=30)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        out, err = proc.communicate()
-        pytest.fail(f"{label}：run block 30 秒內沒有結束（已殺掉整個行程群組）")
-    stdout = out.decode("utf-8", errors="replace")
-    stderr = err.decode("utf-8", errors="replace")
     summary = summary_file.read_text(encoding="utf-8")
-    assert proc.returncode == promptfoo_exit, (
+    assert code == promptfoo_exit, (
         f"{label}：step 的離開碼應該等於 promptfoo 的 {promptfoo_exit}，實得 "
-        f"{proc.returncode}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        f"{code}\nstdout:\n{stdout}\nstderr:\n{stderr}"
     )
     for text in expect_in:
         assert text in summary, f"{label}：step summary 應包含「{text}」：\n{summary}"
@@ -703,3 +722,82 @@ def test_eval_step_keeps_promptfoo_exit_code_and_writes_summary(
     assert warned == (node_exit != 0), (
         f"{label}：job log 的 ::warning:: 應該{'出現' if node_exit else '不出現'}：\n{stdout}"
     )
+
+
+# --- 「拉取小模型」：config 怎麼寫，ollama 就該收到什麼 ------------------------
+
+
+LOCAL_CONFIG = Path("labs") / "lab2-golden-eval" / "promptfooconfig.local.yaml"
+
+
+def pull_model(tmp_path, provider_line):
+    """拿一份 provider 寫成 `provider_line` 的 config，實跑「拉取小模型」那段 run block。
+
+    config 是這裡現寫的，不讀 repo 裡那份：學員會改那一份，改了不該讓本檔變紅。
+    回傳（離開碼, job log, ollama 收到的引數, 寫進 GITHUB_ENV 的內容）；引數一行一個，
+    ollama 沒被呼叫時是 None。兩者都用 bytes 讀，`\\r` 混進模型名才看得出來。
+    """
+    config = tmp_path / "repo" / LOCAL_CONFIG
+    config.parent.mkdir(parents=True)
+    config.write_text(f"providers:\n{provider_line}\n", encoding="utf-8")
+    args_file = tmp_path / "ollama_args"
+    env_file = tmp_path / "github_env"
+    env_file.write_text("", encoding="utf-8")
+    code, stdout, stderr = run_step(
+        tmp_path,
+        "拉取小模型",
+        {"ollama": FAKE_OLLAMA},
+        cwd=tmp_path / "repo",
+        env={"OLLAMA_ARGS": str(args_file), "GITHUB_ENV": str(env_file)},
+    )
+    args = args_file.read_bytes().decode("utf-8") if args_file.exists() else None
+    return code, stdout + stderr, args, env_file.read_bytes().decode("utf-8")
+
+
+@needs_posix_bash
+@pytest.mark.parametrize(
+    ("provider_line", "model"),
+    [
+        ("  - id: ollama:chat:qwen2.5:1.5b", "qwen2.5:1.5b"),
+        ('  - id: "ollama:chat:qwen2.5:3b"', "qwen2.5:3b"),
+        ("  - id: 'ollama:chat:qwen2.5:3b'", "qwen2.5:3b"),
+        ("  - id: ollama:chat:qwen2.5:3b  # 原本是 1.5b", "qwen2.5:3b"),
+        ('  - id: "ollama:chat:qwen2.5:3b"  # 原本是 "1.5b"', "qwen2.5:3b"),
+        ("  - id: ollama:chat:qwen2.5:3b   ", "qwen2.5:3b"),
+        ("  - id: ollama:chat:qwen2.5:3b\r", "qwen2.5:3b"),
+        ("  -   id:   ollama:chat:qwen2.5:3b", "qwen2.5:3b"),
+        ("  # - id: ollama:chat:qwen2.5:1.5b\n  - id: ollama:chat:qwen2.5:3b", "qwen2.5:3b"),
+        ("  - id: ollama:chat:hf.co/user/My_Model-GGUF:Q4_K_M", "hf.co/user/My_Model-GGUF:Q4_K_M"),
+        ("  - id: ollama:chat:gemma2", "gemma2"),
+    ],
+)
+def test_pull_step_reads_the_model_name_like_yaml_does(tmp_path, provider_line, model):
+    """引號、行尾註解、行尾空白都是合法 YAML，學員這樣改 config 也要拉到對的模型。"""
+    code, log, args, github_env = pull_model(tmp_path, provider_line)
+    assert code == 0, log
+    assert args == f"pull\n{model}\n"
+    # 摘要要靠這個變數報出「實際考的是哪顆模型」
+    assert github_env == f"MODEL={model}\n"
+
+
+@needs_posix_bash
+@pytest.mark.parametrize(
+    "provider_line",
+    [
+        "  - id: ollama:chat:",
+        "  - id: ollama:chat:  # 還沒想好",
+        "  - id: openai:gpt-4o-mini",
+        '  - id: "ollama:chat:qwen2.5:3b',
+        "  - id: ollama:chat:qwen2.5 3b",
+        "  - ollama:chat:qwen2.5:3b",
+    ],
+)
+def test_pull_step_stops_with_a_clear_error(tmp_path, provider_line):
+    """讀不出模型名時要當場停下、說清楚該怎麼寫，不能拿殘缺的名字去 ollama pull。"""
+    code, log, args, github_env = pull_model(tmp_path, provider_line)
+    assert code == 1, log
+    assert args is None, f"不該呼叫 ollama，卻收到 {args!r}"
+    assert github_env == ""
+    assert "::error::" in log
+    assert str(LOCAL_CONFIG) in log
+    assert "- id: ollama:chat:qwen2.5:1.5b" in log, "錯誤訊息要給一個可以照抄的寫法"

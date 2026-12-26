@@ -71,12 +71,24 @@ jobs:
             echo "::error::找不到 $CONFIG——config 被改名或搬走了？"
             exit 1
           fi
-          MODEL=$(sed -n 's/^[[:space:]]*- id:[[:space:]]*ollama:chat:\(.*\)$/\1/p' \
-            "$CONFIG" | head -1)
-          if [ -z "$MODEL" ]; then
-            echo "::error::無法從 $CONFIG 解析出 ollama:chat: 的模型名"
-            exit 1
-          fi
+          # 這時還沒裝 node，repo 的相依裡也沒有 YAML 解析器，所以用 sed 讀那一行。
+          # 第一個 sed 先整理寫法，三個 -e 依序是：去掉行尾註解與行尾空白、去掉成對的
+          # 雙引號、去掉成對的單引號。第二個 sed 再取出 ollama:chat: 後面的模型名
+          # （名字裡的冒號要留著，例如 qwen2.5:1.5b）。
+          MODEL=$(sed -E \
+              -e 's/[[:space:]]+#.*$//; s/[[:space:]]+$//' \
+              -e 's/(id:[[:space:]]*)"(.*)"$/\1\2/' \
+              -e "s/(id:[[:space:]]*)'(.*)'\$/\1\2/" "$CONFIG" \
+            | sed -n -E 's/^[[:space:]]*-[[:space:]]+id:[[:space:]]*ollama:chat:(.*)$/\1/p' \
+            | head -1)
+          # 讀不到、或讀到的東西不像模型名（夾著空白、落單的引號…）就在這裡停下，
+          # 不要拿殘缺的名字去 pull，丟出一句看不出原因的錯誤。
+          case "$MODEL" in
+            "" | *[!A-Za-z0-9._:/-]*)
+              echo "::error::讀不出 $CONFIG 裡的模型名（讀到的是：${MODEL:-空的}）。請把 providers 那一行寫成像 - id: ollama:chat:qwen2.5:1.5b 這樣"
+              exit 1
+              ;;
+          esac
           echo "config 指定的模型：$MODEL"
           time ollama pull "$MODEL"
           # 傳給後面的步驟：run block 內的 shell 變數不會跨步驟存活，
