@@ -643,3 +643,24 @@
   `promptfooconfig.live.yaml`、`tests.live.yaml` 與 `app/` 確認過。同檔其他內容沒有動
   （包括「同一份考卷拿 3/3」與沒標時點的「約 3 分鐘」）。
 - 本條目寫下時全套 pytest 105 綠 1 skip、`ruff check` 乾淨。
+
+### 2026-12-27（處理 Codex 補審意見第 2–4 條：學員改檔後仍要正確）
+
+- `summarize_eval.js`：原本只要本次是 3 題，就印「雲端 gpt-4o-mini 曾以這 3 題拿 3/3」，
+  學員把其中一題換掉也照印。改成再比對題目文字，3 題都相同（不看順序）才印，否則走
+  「沒有可比的對照組」。歷史題目寫死在 `BASELINE_INPUTS`，抄自 ㊹ 記的那次 run 的 commit
+  `604242d` 的 `tests.live.yaml`；PoC commit `e53c621` 的三題也相同。
+- `eval-local.yml`「拉取小模型」：config 的模型名加引號會讀不到，帶行尾註解或行尾空白會連
+  那一段一起傳給 `ollama pull`。改成先去掉註解、空白與成對引號再取名字；讀不出來、或讀到的
+  東西不像模型名就停下，錯誤訊息附上可以照抄的寫法。沒有改用 YAML 解析器：`requirements.txt`
+  裡沒有，這一步又在 setup-node 之前。只認 `- id: ollama:chat:…` 這種寫法，
+  `- ollama:chat:…` 的簡寫會停下並提示。
+- `tests/test_local_eval_asserts.py`：題名加引號或行尾註解時，原本會誤判成題目被改名而變紅。
+  比對前先去掉引號與註解；題名真的改掉時仍會紅。
+- 新測試的 config 與小樣卷都在測試裡現寫，不讀 repo 裡那兩份，學員改了不會牽連。模型名用假的
+  `ollama` 驗實際收到的引數（不連網、不拉模型），順便補上「拿掉寫入 `GITHUB_ENV` 的 `MODEL=`
+  也不會紅」那個已知缺口（2026-10-13 條目所列）。
+- 紅綠驗證：三條修正個別還原各有 3、13、5 條變紅，另外 13 種改壞也都會紅。
+- 沒有動 Codex 第 1 條（逐題明細），仍等 owner 決定，見 ㉘。`local-eval/SKILL.md` 沒有動。
+- 沒有驗證：Linux（GNU sed）上的實跑、真實的 `ollama pull`；本機是 macOS。
+- 本條目寫下時全套 pytest 136 綠 1 skip、`ruff check` 乾淨。
