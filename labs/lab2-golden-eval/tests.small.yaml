@@ -19,10 +19,10 @@
 # 就是 Fail，語意斷言抽得再準也救不回來（promptfoo 0.121.19 實測：散文＋正確
 # JSON、圍欄＋正確 JSON 兩種輸出，都是 is-json 掛、語意斷言過、整題 Fail）。
 # 抽準的用處在逐條明細：抽取器失誤會把「只有格式錯」的題目記成「格式錯、
-# 內容也錯」。注意這份明細目前只存在 output.json 的
-# gradingResult.componentResults 裡——promptfoo 印在 job log 的表格每題只有
-# [PASS]／[FAIL] 加模型原始輸出，summarize_eval.js 的摘要也只報總分，
-# workflow 沒有上傳 output.json。學員在 Actions 頁面上看不到「掛在哪一條」。
+# 內容也錯」。promptfoo 印在 job log 的表格每題只有 [PASS]／[FAIL] 加模型原始輸出；
+# 要看「掛在哪一條」，請看 Actions 頁面 job summary 的〈逐題明細〉——summarize_eval.js
+# 從 output.json 的 gradingResult.componentResults 讀出來的：is-json 印成「契約」、
+# javascript 印成「語意」，你加的其他種類斷言則照印名稱。
 #
 # 掃描器的兩個細節（第 1 點被 tests/test_local_eval_asserts.py 實際驗證過；
 # 第 2 點拿掉後該檔現有案例仍全綠）：

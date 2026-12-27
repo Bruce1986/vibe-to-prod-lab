@@ -433,6 +433,7 @@
   有兩條路，都是新功能，留給 owner 決定：(a) `summarize_eval.js` 多印一段逐題
   明細（讀 `gradingResult.componentResults`，要一併補測試）；(b) workflow 用
   `actions/upload-artifact` 上傳 `output.json`。SKILL.md 那一步在補之前照做不到。
+  （**12-27 已補**：owner 選 (a)，摘要多了〈逐題明細〉，見 2026-12-27 條目。）
 - ㉙ **學員照 lab2 README 加第 4 題會把主線弄紅**。README 引導「想讓小模型也考
   你那題，把它一併加進 `tests.small.yaml`」，但 `test_extracted_three_assertion_bodies`
   釘死「剛好 3 段」，掃描器一致性那條也對每一段都要求有掃描器。照現有三題的
@@ -661,6 +662,31 @@
   `ollama` 驗實際收到的引數（不連網、不拉模型），順便補上「拿掉寫入 `GITHUB_ENV` 的 `MODEL=`
   也不會紅」那個已知缺口（2026-10-13 條目所列）。
 - 紅綠驗證：三條修正個別還原各有 3、13、5 條變紅，另外 13 種改壞也都會紅。
-- 沒有動 Codex 第 1 條（逐題明細），仍等 owner 決定，見 ㉘。`local-eval/SKILL.md` 沒有動。
+- Codex 第 1 條（逐題明細）這一輪沒有動，同日 owner 裁決後另外做，見下一節。
+  `local-eval/SKILL.md` 沒有動。
 - 沒有驗證：Linux（GNU sed）上的實跑、真實的 `ollama pull`；本機是 macOS。
 - 本條目寫下時全套 pytest 136 綠 1 skip、`ruff check` 乾淨。
+
+### 2026-12-27（owner 裁決：摘要加上逐題明細，Codex 補審意見第 1 條）
+
+- **owner 裁決**：㉘ 的兩條路選 (a)，在 `summarize_eval.js` 的摘要多印逐題明細，不上傳
+  `output.json`。`/local-eval` 第 4 步「帶學員逐題看：掛在契約還是語意斷言」現在在 Actions
+  頁面上做得到；SKILL.md 的文字與畫面一致，沒有改。
+- 明細是一張表：題號、題目、結果、沒過的原因、模型輸出。種類看
+  `gradingResult.componentResults[].assertion.type`：`is-json`（`defaultTest` 的 schema 斷言）
+  印「契約」，`javascript`（每題自己的斷言）印「語意」，其他種類照印名稱，不猜。
+  javascript 斷言沒過時 promptfoo 會把整段程式碼接在原因後面，只取第一行。
+- 沒作答的題目印「沒作答」：promptfoo 一樣會替它記斷言沒過，照抄會變成「答錯」。
+  全部沒作答時維持原本的「未完成」摘要，不印明細。
+- 題目、模型輸出、錯誤訊息都先跳脫再放進表格（`|`、換行、反引號、HTML、連結、`@某人`），
+  各有長度上限；超過 30 筆時沒過的優先列。原本就有的「診斷：」那行也一併跳脫。
+- 新 fixture `output_partly_failed.json`：promptfoo 0.121.19 斷網實跑，用 `replay_provider.js`
+  回放 ㊹ 抄錄的 1.5B 首測輸出，得到 1/3。產生方式見 `tests/fixtures/eval_local/README.md`。
+- 紅綠驗證：拿掉明細 36 條變紅；另外 37 種改壞也都會紅。隨機把結果檔欄位換成怪東西 2 萬次，
+  表格欄數都沒壞；丟例外的 50 次都落到既有的「判讀程式自己出錯」說明。
+- 用 GitHub 的 Markdown API 轉過範例與惡意字串：表格完整，沒有圖片、標題、script 或提及。
+  唯一例外是輸出裡的 email 位址仍會被 GitHub 變成 `mailto:` 連結，沒有處理。
+- `tests.small.yaml` 檔頭、lab2 README〈怎麼讀結果〉、`docs/teacher-setup.md` 首跑檢查項目
+  同步更新。
+- 沒有驗證：真實的 Actions 頁面（這份 workflow 要合併後才觸發得了）。
+- 本條目寫下時全套 pytest 174 綠 1 skip、`ruff check` 乾淨。
