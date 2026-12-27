@@ -1,4 +1,5 @@
-// eval-local 的結果判讀：把 promptfoo 的 output.json 讀成一段 GitHub step summary。
+// eval-local 的結果判讀：把 promptfoo 的 output.json 讀成一段 GitHub step summary
+// （總成績＋逐題明細：哪一題沒過、掛在契約還是語意斷言）。
 //
 // 為什麼抽成獨立檔案、而不是寫在 workflow 的 run block 裡：那段 shell 只有真的
 // 在 CI 上跑一次（要有 Ollama、要拉模型、要好幾分鐘 CPU 推論）才會被執行，
@@ -93,7 +94,7 @@ function answered(row) {
  * `testIdx` 又有 2 個 provider 時，3 題 ×2 會被算成 6，摘要就會把 6 筆結果報成
  * 「6 題」——正是本檔存在的理由（把沒量到的東西講得很篤定）換了個觸發點。
  * 呼叫端必須看 `complete`，不完整時改口說「無法回推」而不是給一個數字。
- * （目前兩份真實 fixture 的每一列都有 `testIdx`，所以這是防禦性處理。）
+ * （目前真實 fixture 的每一列都有 `testIdx`，所以這是防禦性處理。）
  */
 function countDistinct(rows, pick) {
   const seen = new Set();
@@ -117,6 +118,108 @@ function hasAllBaselineQuestions(rows) {
   return BASELINE_INPUTS.every((input) => inputs.has(input));
 }
 
+// --- 逐題明細 ---------------------------------------------------------------
+// 上限是為了好讀，也因為 GitHub 的 step summary 每一步最多 1 MiB、超過會上傳失敗。
+const MAX_DETAIL_ROWS = 30;
+const MAX_REASONS = 5;
+const MAX_QUESTION_CHARS = 100;
+const MAX_REASON_CHARS = 160;
+const MAX_OUTPUT_CHARS = 300;
+
+/** 把結果檔裡的文字（題目、模型輸出、錯誤訊息）變成可以安全放進表格的一小段。
+ *
+ * 模型會吐出什麼無法預期：一個 `|` 或換行就會弄壞表格，HTML 或連結則會被插進頁面。
+ * 所以空白與控制字元併成一個空格，有 Markdown／HTML 意義的符號一律換成字元實體，
+ * 再包進 <code>（GitHub 不會把 <code> 裡的 @某人 變成提及）。 */
+function literal(value, limit) {
+  const text = typeof value === 'string' ? value : String(JSON.stringify(value));
+  const oneLine = text.replace(/[\s\p{C}]+/gu, ' ').trim();
+  // 用 [...字串] 數字元，截斷時才不會把 emoji 切成半個
+  const chars = [...oneLine.slice(0, limit * 2 + 2)];
+  const short = chars.length > limit ? `${chars.slice(0, limit).join('')}…` : oneLine;
+  const escaped = short.replace(/[\\`*_~[\]<>&|!/.@#$]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<code>${escaped}</code>`;
+}
+
+/** 斷言的種類。只認得這份考卷真的在用的兩種，其他的照實印名稱，不猜。 */
+function assertionLabel(type) {
+  // promptfooconfig.local.yaml 的 defaultTest：is-json＋order.schema.json
+  if (type === 'is-json') return '**契約**（欄位格式，is-json）';
+  // tests.small.yaml 每一題自己的 assert
+  if (type === 'javascript') return '**語意**（內容，javascript）';
+  return typeof type === 'string' ? literal(type, MAX_REASON_CHARS) : '沒有標示種類的斷言';
+}
+
+/** promptfoo 的原因只取第一行：javascript 斷言沒過時，後面接的是整段斷言程式碼。 */
+function plainReason(reason) {
+  const line = typeof reason === 'string' ? reason.split('\n', 1)[0] : '';
+  const schemaError = 'JSON does not conform to the provided schema. Errors: ';
+  if (line === '') return '結果檔沒有記錄原因';
+  if (line === 'Custom function returned false') return '答案不符合這一題的要求（判準見 tests.small.yaml 這一題的 assert）';
+  if (line === 'Expected output to be valid JSON') return '輸出不是純 JSON（格式壞掉，或前後夾了別的文字）';
+  if (line.startsWith(schemaError)) {
+    return `JSON 不符合 schema：${literal(line.slice(schemaError.length), MAX_REASON_CHARS)}`;
+  }
+  return literal(line, MAX_REASON_CHARS);
+}
+
+/** 沒過的原因，一條斷言一行。 */
+function failureReasons(row) {
+  const parts = row.gradingResult && row.gradingResult.componentResults;
+  const failed = (Array.isArray(parts) ? parts : []).filter((part) => part && part.pass === false);
+  if (failed.length === 0) return '結果檔沒有記錄是哪一條斷言沒過';
+  const lines = failed
+    .slice(0, MAX_REASONS)
+    .map((part) => `${assertionLabel(part.assertion && part.assertion.type)}：${plainReason(part.reason)}`);
+  if (failed.length > MAX_REASONS) lines.push(`另有 ${failed.length - MAX_REASONS} 條斷言沒過`);
+  return lines.join('<br>');
+}
+
+/** 一筆結果＝表格的一列。 */
+function detailRow(row, showProvider) {
+  const number = Number.isInteger(row.testIdx) ? row.testIdx + 1 : '？';
+  const input = row.vars && row.vars.input;
+  let question = input ? literal(input, MAX_QUESTION_CHARS) : '（結果檔沒有題目文字）';
+  if (showProvider) {
+    const provider = row.provider && (row.provider.label || row.provider.id || row.provider);
+    question += `<br>模型：${literal(provider, MAX_QUESTION_CHARS)}`;
+  }
+  let result = '❌ 沒過';
+  let reasons = '';
+  let output = '';
+  if (!answered(row)) {
+    // 沒作答時 promptfoo 也會記成斷言沒過，但那不是答錯，不能照抄斷言的結果。
+    const error = row.response && row.response.error;
+    result = '⚠️ 沒作答';
+    reasons = `模型沒有輸出，不計分${error ? `：${literal(error, MAX_REASON_CHARS)}` : ''}`;
+  } else {
+    output = literal(row.response.output, MAX_OUTPUT_CHARS);
+    if (row.success === true) result = '✅ 通過';
+    else reasons = failureReasons(row);
+  }
+  return `| ${number} | ${question} | ${result} | ${reasons} | ${output} |`;
+}
+
+function detailTable(rows, showProvider) {
+  const byQuestion = [...rows].sort((a, b) => a.testIdx - b.testIdx || 0);
+  const lines = [
+    '#### 逐題明細',
+    '',
+    '「契約」驗輸出是不是純 JSON、欄位與值符不符合 `app/schemas/order.schema.json`；',
+    '「語意」驗這一題的答案對不對。同一題可能兩種都沒過。',
+    '',
+  ];
+  let shown = byQuestion;
+  if (rows.length > MAX_DETAIL_ROWS) {
+    const passed = byQuestion.filter((row) => row.success === true);
+    const notPassed = byQuestion.filter((row) => row.success !== true);
+    shown = [...notPassed, ...passed].slice(0, MAX_DETAIL_ROWS);
+    lines.push(`共 ${rows.length} 筆，只列出 ${MAX_DETAIL_ROWS} 筆（沒過的排前面）。`, '');
+  }
+  lines.push('| 題號 | 題目 | 結果 | 沒過的原因 | 模型輸出 |', '|---|---|---|---|---|');
+  return [...lines, ...shown.map((row) => detailRow(row, showProvider))];
+}
+
 function summarize(path) {
   const parsed = readResults(path);
   const lines = [];
@@ -130,7 +233,7 @@ function summarize(path) {
     lines.push('這次評測多半沒有正常跑完——常見原因是 config／provider 設定錯誤；');
     lines.push('promptfoo 換版改了結果檔結構也會走到這裡。不論哪一種，都不是小模型答錯。');
     lines.push('');
-    lines.push(`診斷：${parsed.detail}`);
+    lines.push(`診斷：${literal(parsed.detail, MAX_OUTPUT_CHARS)}`);
     lines.push('');
     lines.push('請到 job log 看 promptfoo 那一步的錯誤輸出，**不要**把這次的紅當成模型品質訊號。');
     return lines.join('\n');
@@ -235,6 +338,7 @@ function summarize(path) {
     lines.push(`> ⚠️ 有 ${unanswered} 筆沒有拿到任何模型輸出（已排除在成績外）。`);
     lines.push('> 那幾筆不是答錯而是沒答到，通常代表這次跑得不乾淨，建議重跑。');
   }
+  lines.push('', ...detailTable(rows, providers > 1));
   return lines.join('\n');
 }
 
@@ -254,7 +358,7 @@ if (require.main === module) {
       '這一次的結果**不要**當成「小模型答錯」來解讀。這多半是判讀程式的 bug，',
       '或 output.json 的結構不是它預期的樣子；請把下面這行診斷連同 job log 回報。',
       '',
-      `診斷：${e && e.message ? e.message : String(e)}`,
+      `診斷：${literal(e && e.message ? e.message : String(e), MAX_OUTPUT_CHARS)}`,
     ].join('\n');
   }
   process.stdout.write(`${text}\n`);

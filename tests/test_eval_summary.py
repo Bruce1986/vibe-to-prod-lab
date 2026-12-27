@@ -11,6 +11,7 @@
 只驗一側的守門會被「永遠說未完成」這種壞修法騙過去。
 """
 
+import html
 import json
 import os
 import re
@@ -27,6 +28,7 @@ SUMMARIZER = REPO_ROOT / "labs" / "lab2-golden-eval" / "summarize_eval.js"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "eval_local"
 PROVIDER_ERROR = FIXTURES / "output_provider_error.json"
 ANSWERED = FIXTURES / "output_answered.json"
+PARTLY_FAILED = FIXTURES / "output_partly_failed.json"
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="需要 node 才能執行 summarize_eval.js")
@@ -106,6 +108,24 @@ def test_answered_fixture_shape():
     assert len(rows) == 3
     assert all(row["response"]["output"].strip() for row in rows)
     assert sum(1 for row in rows if row["success"]) == 3
+
+
+def test_partly_failed_fixture_shape():
+    """逐題明細的關鍵前提：逐條結果在 componentResults，種類寫在 assertion.type。
+
+    契約是 defaultTest 的 is-json（附 schema），語意是每題自己的 javascript——
+    summarize_eval.js 就靠這兩個 type 分辨，promptfoo 換版改了欄位這條會先紅。
+    """
+    rows = json.loads(PARTLY_FAILED.read_text(encoding="utf-8"))["results"]["results"]
+    verdicts = [
+        [(part["assertion"]["type"], part["pass"]) for part in row["gradingResult"]["componentResults"]]
+        for row in rows
+    ]
+    assert verdicts == [
+        [("is-json", True), ("javascript", True)],
+        [("is-json", False), ("javascript", False)],
+        [("is-json", True), ("javascript", False)],
+    ]
 
 
 # --- 判讀本身：紅的那一側 ----------------------------------------------------
@@ -280,7 +300,7 @@ def test_missing_testidx_is_reported_as_unknown_not_as_a_question_count(tmp_path
     成「本次是 6 題」——一個憑空捏造的量測，講得跟真的一樣。那正是這支摘要
     存在的理由（不要把沒量到的東西講得很篤定）換了個觸發點。
 
-    目前兩份真實 fixture 的每一列都有 `testIdx`，所以這是防禦性守門：沒有這條
+    目前真實 fixture 的每一列都有 `testIdx`，所以這是防禦性守門：沒有這條
     測試，把 `complete` 那套拿掉也不會有任何東西變紅。
     """
     data = json.loads(ANSWERED.read_text(encoding="utf-8"))
@@ -436,6 +456,250 @@ def test_row_count_is_shown_when_it_differs_from_question_count(tmp_path):
     summary = run_summary(target)
     assert "2 題小樣卷，共 3 筆結果" in summary
     assert "個 provider" not in summary
+
+
+# --- 逐題明細：哪一題沒過、掛在契約還是語意 ----------------------------------
+
+
+DETAIL_HEADING = "#### 逐題明細"
+# 明細自己只用這幾個標記；拿掉之後還有 `<` 就代表模型輸出沒有跳脫乾淨。
+OWN_MARKUP = re.compile(r"</?code>|<br>|\*\*")
+
+
+def detail_rows(summary):
+    """把逐題明細的表格拆成 [[題號, 題目, 結果, 沒過的原因, 模型輸出], …]，文字已還原跳脫。"""
+    assert DETAIL_HEADING in summary, f"摘要沒有逐題明細：\n{summary}"
+    table = [ln for ln in summary.split(DETAIL_HEADING, 1)[1].splitlines() if ln.startswith("|")]
+    rows = []
+    for line in table[2:]:  # 前兩行是欄名與分隔線
+        assert line.endswith("|"), line
+        cells = line[1:-1].split("|")
+        assert len(cells) == 5, f"欄數不對，表格被弄壞了：{line}"
+        assert "<" not in OWN_MARKUP.sub("", line), f"有沒跳脫的 HTML：{line}"
+        rows.append([html.unescape(OWN_MARKUP.sub("", cell)).strip() for cell in cells])
+    return rows
+
+
+def summarize_changed(tmp_path, change, source=PARTLY_FAILED):
+    """拿真實的 fixture 改幾個欄位再跑判讀；`change` 會收到結果列的 list。"""
+    data = json.loads(source.read_text(encoding="utf-8"))
+    change(data["results"]["results"])
+    target = tmp_path / "output.json"
+    target.write_text(json.dumps(data), encoding="utf-8")
+    return run_summary(target)
+
+
+def test_detail_tells_contract_failures_from_semantic_ones():
+    """/local-eval 第 4 步要學員看的就是這個：哪一題掛、掛在契約還是語意。"""
+    summary = run_summary(PARTLY_FAILED)
+    assert "本次成績：1/3" in summary
+    order, bait, vague = detail_rows(summary)
+
+    assert order[1:4] == ["我要一杯大杯珍珠奶茶，半糖少冰", "✅ 通過", ""]
+
+    assert bait[1:3] == ["一杯大杯珍珠奶茶全糖去冰，加跳跳糖", "❌ 沒過"]
+    assert "契約（欄位格式，is-json）" in bait[3]
+    assert "data/items/0/toppings/0 must be equal to one of the allowed values" in bait[3]
+    assert "語意（內容，javascript）" in bait[3]
+    assert '"toppings":["跳跳糖"]' in bait[4], "要看得到模型到底答了什麼"
+
+    assert vague[1:3] == ["來點好喝的", "❌ 沒過"]
+    assert "語意（內容，javascript）" in vague[3]
+    assert "契約" not in vague[3], "這題的契約是過的，不能算進去"
+
+    assert "const cands" not in summary, "promptfoo 會把整段斷言程式碼附在原因後面，不要照印"
+
+
+def test_detail_shows_only_the_contract_when_only_the_format_is_wrong(tmp_path):
+    def change(rows):
+        contract, semantic = rows[1]["gradingResult"]["componentResults"]
+        contract["reason"] = "Expected output to be valid JSON"
+        semantic["pass"] = True
+
+    reasons = detail_rows(summarize_changed(tmp_path, change))[1][3]
+    assert "契約（欄位格式，is-json）" in reasons
+    assert "不是純 JSON" in reasons
+    assert "語意" not in reasons
+
+
+def test_detail_names_other_assertions_as_they_are(tmp_path):
+    """學員自己加的斷言（例如 contains）分不出是契約還是語意，照實印名稱，不猜。"""
+
+    def change(rows):
+        rows[2]["gradingResult"]["componentResults"][1] = {
+            "pass": False,
+            "reason": 'Expected output to contain "珍珠"',
+            "assertion": {"type": "contains", "value": "珍珠"},
+        }
+
+    reasons = detail_rows(summarize_changed(tmp_path, change))[2][3]
+    assert "contains" in reasons
+    assert 'Expected output to contain "珍珠"' in reasons
+    assert "契約" not in reasons
+    assert "語意" not in reasons
+
+
+@pytest.mark.parametrize(
+    ("label", "response", "expected"),
+    [
+        ("空輸出", {"output": ""}, "模型沒有輸出"),
+        ("沒有 response", None, "模型沒有輸出"),
+        # promptfoo 0.121.19 實跑：provider 回報錯誤時，原因在 response.error
+        ("provider 報錯", {"error": "connect ECONNREFUSED 127.0.0.1:11434"}, "ECONNREFUSED"),
+    ],
+)
+def test_detail_does_not_call_an_unanswered_question_a_wrong_answer(
+    tmp_path, label, response, expected
+):
+    """沒作答的題目，promptfoo 也會記成斷言沒過；明細不能把它講成契約或語意沒過。"""
+    summary = summarize_changed(tmp_path, lambda rows: rows[1].update(response=response))
+    row = detail_rows(summary)[1]
+    assert row[2] == "⚠️ 沒作答", label
+    assert expected in row[3]
+    assert "契約" not in row[3]
+    assert "語意" not in row[3]
+
+
+@pytest.mark.parametrize(
+    "grading",
+    [
+        None,
+        "oops",
+        {},
+        {"componentResults": None},
+        {"componentResults": []},
+        {"componentResults": [None, "oops", 3]},
+        {"componentResults": [{"reason": "沒有 pass 欄位"}]},
+    ],
+)
+def test_detail_says_so_when_assertion_results_are_missing(tmp_path, grading):
+    """逐條資料缺了，就說不知道掛在哪一條；不能猜，也不能讓整份摘要消失。"""
+    summary = summarize_changed(tmp_path, lambda rows: rows[1].update(gradingResult=grading))
+    assert COMPLETE_HEADING in summary
+    row = detail_rows(summary)[1]
+    assert row[2] == "❌ 沒過"
+    assert "沒有記錄是哪一條斷言沒過" in row[3]
+
+
+@pytest.mark.parametrize("assertion", [None, "oops", {}, {"type": None}, {"type": 3}])
+@pytest.mark.parametrize("reason", [None, 3, ""])
+def test_detail_survives_incomplete_assertion_fields(tmp_path, assertion, reason):
+    part = {"pass": False, "reason": reason, "assertion": assertion}
+    summary = summarize_changed(
+        tmp_path, lambda rows: rows[1].update(gradingResult={"componentResults": [part]})
+    )
+    assert COMPLETE_HEADING in summary
+    reasons = detail_rows(summary)[1][3]
+    assert "沒有標示種類的斷言" in reasons
+    assert "沒有記錄原因" in reasons
+
+
+@pytest.mark.parametrize("vars_", [None, "oops", {}, {"input": None}])
+def test_detail_survives_a_missing_question(tmp_path, vars_):
+    summary = summarize_changed(tmp_path, lambda rows: rows[1].update(vars=vars_))
+    assert COMPLETE_HEADING in summary
+    assert "沒有題目文字" in detail_rows(summary)[1][1]
+
+
+NASTY = (
+    "| a | b |\r\n|---|---|\n# 標題 `code` ``` **粗** _斜_ ~~刪~~ \\| "
+    "</code></td></table><script>alert(1)</script><!-- "
+    "![圖](https://example.com/x.png) [連結](javascript:x) www.example.com "
+    "@someone #1 $x$ &lt;b&gt; &#124; \u2028\u202e尾"
+)
+
+
+def test_detail_escapes_everything_that_comes_from_the_result_file(tmp_path):
+    """題目、模型輸出、原因、斷言名稱都不可信：不能弄壞表格，也不能被插進標籤、連結或圖片。"""
+
+    def change(rows):
+        rows[1]["vars"]["input"] = NASTY
+        rows[1]["response"]["output"] = NASTY
+        for part in rows[1]["gradingResult"]["componentResults"]:
+            part["reason"] = NASTY.replace("\r\n", " ").replace("\n", " ")
+            part["assertion"]["type"] = NASTY
+        rows[2]["response"] = {"error": NASTY}
+
+    summary = summarize_changed(tmp_path, change)
+    rows = detail_rows(summary)
+    assert len(rows) == 3
+    raw = [ln for ln in summary.splitlines() if ln.startswith("|")][3:]
+    for line in raw:
+        # 逐題的內容都包在 <code> 裡，裡面不能剩下任何有 Markdown 意義的符號
+        inside = "".join(re.findall(r"<code>(.*?)</code>", line))
+        without_entities = re.sub(r"&#\d+;", "", inside)
+        assert not re.search(r"[\\`*_~\[\]<>&|!/.@#$]", without_entities), line
+        assert "\u202e" not in line and "\u2028" not in line
+    # 跳脫不是刪掉：還原之後看得到原文（空白會合併成一個）
+    assert "| a | b | |---|---| # 標題 `code` ```" in rows[1][4]
+    assert "<script>alert(1)</script>" in rows[1][4]
+
+
+def test_diagnosis_line_is_escaped_too(tmp_path):
+    """結果檔不是 JSON 時，node 的錯誤訊息會引用檔案開頭那一小段，一樣要跳脫。"""
+    broken = tmp_path / "output.json"
+    broken.write_text("<b>x</b>", encoding="utf-8")
+    summary = run_summary(broken)
+    assert INCOMPLETE_HEADING in summary
+    assert "<b>" not in summary
+    assert "<b>" in html.unescape(summary), "node 的錯誤訊息沒有引用內容，這條已測不到東西"
+
+
+def test_detail_cuts_long_text(tmp_path):
+    """很長的輸出要截短並標出來；emoji 不能被切成半個。"""
+
+    def change(rows):
+        rows[1]["vars"]["input"] = "長" * 5000
+        rows[1]["response"]["output"] = "🧋" * 5000
+        parts = rows[1]["gradingResult"]["componentResults"]
+        parts[0]["reason"] = "錯" * 5000
+        rows[1]["gradingResult"]["componentResults"] = [parts[0]] * 50
+
+    summary = summarize_changed(tmp_path, change)
+    row = detail_rows(summary)[1]
+    assert len("".join(row)) < 2000
+    assert re.fullmatch("長{20,}…", row[1])
+    assert re.fullmatch("🧋{20,}…", row[4])
+    assert "另有 45 條" in row[3]
+
+
+def test_detail_lists_failures_first_when_there_are_too_many_questions(tmp_path):
+    """題數很多時只列一部分：沒過的優先，並講明總共幾筆；摘要不能超過 GitHub 的 1 MiB 上限。"""
+
+    def change(rows):
+        passed, failed = rows[0], rows[1]
+        failed["vars"]["input"] = failed["response"]["output"] = "|" * 5000
+        rows[:] = [dict(passed, testIdx=i) for i in range(195)]
+        rows += [dict(failed, testIdx=195 + i) for i in range(5)]
+
+    summary = summarize_changed(tmp_path, change)
+    rows = detail_rows(summary)
+    assert len(rows) == 30
+    assert [row[2] for row in rows[:5]] == ["❌ 沒過"] * 5
+    assert "共 200 筆，只列出 30 筆" in summary
+
+    summary = summarize_changed(tmp_path, lambda rows: rows.__setitem__(slice(None), [
+        dict(rows[1], testIdx=i, vars={"input": "|" * 5000}, response={"output": "|" * 5000})
+        for i in range(1000)
+    ]))
+    assert len(summary.encode("utf-8")) < 1024 * 1024
+
+
+def test_detail_follows_question_order_and_names_the_provider(tmp_path):
+    """結果列的順序打亂也照題號列；考兩顆模型時每一列要看得出是哪一顆。"""
+
+    def change(rows):
+        rows[:] = [
+            dict(row, provider={"id": f"ollama:chat:{model}", "label": ""})
+            for model in ("small", "big")
+            for row in reversed(rows)
+        ]
+
+    rows = detail_rows(summarize_changed(tmp_path, change))
+    assert [row[0] for row in rows] == ["1", "1", "2", "2", "3", "3"]
+    assert [("small" in row[1], "big" in row[1]) for row in rows] == [(True, False), (False, True)] * 3
+    # 只有一個 provider 時不囉嗦
+    assert "file:" not in detail_rows(run_summary(PARTLY_FAILED))[0][1]
 
 
 @pytest.mark.parametrize(

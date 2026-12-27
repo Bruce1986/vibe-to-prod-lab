@@ -91,7 +91,7 @@ def test_promptfoo_pins_match_the_fixture_version():
     """所有 workflow 的 `promptfoo@x.y.z` 必須同一版，而且等於 fixture 的產生版本。
 
     `summarize_eval.js` 的判讀依據（沒作答時 errors＝0、每列都有 error 欄位）是
-    拿 `tests/fixtures/eval_local/` 那兩份 output.json 實測出來的，fixture 檔裡記著
+    拿 `tests/fixtures/eval_local/` 那幾份 output.json 實測出來的，fixture 檔裡記著
     產生它的 `promptfooVersion`。workflow 換了版本而 fixture 沒重產，判讀的前提就
     沒有人驗過了。突變實證：把 eval-local.yml 的兩處改成 0.121.18 → 本條前全套仍綠。
     """
